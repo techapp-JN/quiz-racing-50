@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Car, Rocket, Zap, Trophy } from "lucide-react";
-import { v4 as uuidv4 } from "uuid";
+import { Zap, Trophy } from "lucide-react";
+import { getOrCreateSessionId, normalizeRoomCode } from "@/lib/services";
 
 export default function Home() {
   const [code, setCode] = useState("");
@@ -14,7 +14,9 @@ export default function Home() {
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!code || !name) {
+    const cleanCode = normalizeRoomCode(code);
+    const cleanName = name.trim();
+    if (!cleanCode || !cleanName) {
       setError("กรุณากรอกข้อมูลให้ครบถ้วน");
       return;
     }
@@ -22,20 +24,12 @@ export default function Home() {
     setLoading(true);
     setError("");
 
-    // Check session ID
-    let sessionId = localStorage.getItem('quiz_session_id');
-    if (!sessionId) {
-      sessionId = uuidv4();
-      localStorage.setItem('quiz_session_id', sessionId);
-    }
+    getOrCreateSessionId();
 
     try {
-      // In MVP without real backend we route to game right away, but here we expect Supabase setup.
-      // So we just route the user to /game/[code] and handle the rest there, 
-      // or we can invoke joinGame logic directly here if we want to confirm the room exists.
-      router.push(`/game/${code.toUpperCase()}?name=${encodeURIComponent(name)}`);
-    } catch (err: any) {
-      setError(err.message || "เกิดข้อผิดพลาด");
+      router.push(`/game/${cleanCode}?name=${encodeURIComponent(cleanName)}`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
       setLoading(false);
     }
   };

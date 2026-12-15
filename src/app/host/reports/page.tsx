@@ -4,11 +4,18 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Trophy, Calendar, Users, HelpCircle } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import type { PlayerRecord, QuestionRecord, RoomRecord } from "@/lib/services";
+
+interface RoomReport extends RoomRecord {
+    players: PlayerRecord[];
+    totalPlayers: number;
+    questions: QuestionRecord[];
+}
 
 export default function ReportsPage() {
     const router = useRouter();
     const [loading, setLoading] = useState(true);
-    const [reports, setReports] = useState<any[]>([]);
+    const [reports, setReports] = useState<RoomReport[]>([]);
     const [error, setError] = useState("");
 
     useEffect(() => {
@@ -36,41 +43,60 @@ export default function ReportsPage() {
 
                 const roomIds = rooms.map(r => r.id);
 
-                // Fetch players for these rooms (ordered by score directly from DB if possible, but we'll sort in JS to be sure)
-                const { data: players, error: playerError } = await supabase
-                    .from("players")
-                    .select("*")
-                    .in("room_id", roomIds);
-                if (playerError) throw playerError;
+                // Fetch questions + per-room Top 100 players & exact total count in parallel
+                // (avoids PostgREST's 1,000-row cap when multiple rooms have 1,000+ players!)
+                const [questionsRes, perRoomPlayerStats] = await Promise.all([
+                    supabase
+                        .from("questions")
+                        .select("*")
+                        .in("room_id", roomIds)
+                        .order("sort_order", { ascending: true }),
+                    Promise.all(
+                        rooms.map(async (room) => {
+                            const [{ data: topPlayers, error: pErr }, { count, error: cErr }] = await Promise.all([
+                                supabase
+                                    .from("players")
+                                    .select("id, room_id, name, avatar, score, combo")
+                                    .eq("room_id", room.id)
+                                    .order("score", { ascending: false })
+                                    .limit(100),
+                                supabase
+                                    .from("players")
+                                    .select("id", { count: "exact", head: true })
+                                    .eq("room_id", room.id),
+                            ]);
+                            if (pErr) throw pErr;
+                            if (cErr) throw cErr;
+                            return {
+                                roomId: room.id,
+                                players: (topPlayers || []) as PlayerRecord[],
+                                totalPlayers: count ?? (topPlayers?.length || 0),
+                            };
+                        })
+                    ),
+                ]);
 
-                // Fetch questions for these rooms
-                const { data: questions, error: questionError } = await supabase
-                    .from("questions")
-                    .select("*")
-                    .in("room_id", roomIds)
-                    .order("sort_order", { ascending: true });
-                if (questionError) throw questionError;
+                if (questionsRes.error) throw questionsRes.error;
+                const questions = questionsRes.data || [];
+                const statsByRoom = new Map(perRoomPlayerStats.map((s) => [s.roomId, s]));
 
                 // Group data by room
-                const formattedReports = rooms.map(room => {
-                    const roomPlayers = (players || [])
-                        .filter(p => p.room_id === room.id)
-                        .sort((a, b) => (b.score || 0) - (a.score || 0));
-
-                    const roomQuestions = (questions || [])
-                        .filter(q => q.room_id === room.id);
+                const formattedReports: RoomReport[] = rooms.map(room => {
+                    const stats = statsByRoom.get(room.id);
+                    const roomQuestions = questions.filter(q => q.room_id === room.id);
 
                     return {
                         ...room,
-                        players: roomPlayers,
+                        players: stats?.players || [],
+                        totalPlayers: stats?.totalPlayers || 0,
                         questions: roomQuestions
                     };
                 });
 
                 setReports(formattedReports);
-            } catch (err: any) {
+            } catch (err: unknown) {
                 console.error("Error fetching reports", err);
-                setError(err.message || "เกิดข้อผิดพลาดในการดึงข้อมูล");
+                setError(err instanceof Error ? err.message : "เกิดข้อผิดพลาดในการดึงข้อมูล");
             } finally {
                 setLoading(false);
             }
@@ -122,11 +148,11 @@ export default function ReportsPage() {
                                         <div className="flex items-center gap-6 mt-4 text-slate-400 text-sm">
                                             <div className="flex items-center gap-2">
                                                 <Calendar size={16} />
-                                                {new Date(report.created_at).toLocaleString("th-TH")}
+                                                {report.created_at ? new Date(report.created_at).toLocaleString("th-TH") : "-"}
                                             </div>
                                             <div className="flex items-center gap-2">
                                                 <Users size={16} />
-                                                ผู้เล่นทั้งหมด {report.players.length} คน
+                                                ผู้เล่นทั้งหมด {report.totalPlayers.toLocaleString()} คน
                                             </div>
                                             <div className="flex items-center gap-2">
                                                 <HelpCircle size={16} />
@@ -148,10 +174,10 @@ export default function ReportsPage() {
                                     <div className="bg-slate-900/50 rounded-xl p-6 border border-slate-700">
                                         <h3 className="text-xl font-bold text-secondary mb-4 flex items-center gap-2">
                                             <Trophy size={20} />
-                                            ตารางคะแนนผู้เล่น
+                                            ตารางคะแนนผู้เล่น {report.totalPlayers > 100 ? `(Top 100 จาก ${report.totalPlayers.toLocaleString()} คน)` : ""}
                                         </h3>
                                         <div className="max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
-                                            {report.players.length > 0 ? report.players.map((p: any, i: number) => (
+                                            {report.players.length > 0 ? report.players.map((p, i) => (
                                                 <div key={p.id} className="flex justify-between items-center bg-slate-800 p-3 rounded-lg mb-2">
                                                     <div className="flex items-center gap-3">
                                                         <span className={`font-bold w-6 text-center ${i === 0 ? 'text-yellow-400' : i === 1 ? 'text-slate-300' : i === 2 ? 'text-amber-600' : 'text-slate-500'}`}>
@@ -175,7 +201,7 @@ export default function ReportsPage() {
                                             ชุดคำถามในรอบนี้
                                         </h3>
                                         <div className="max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
-                                            {report.questions.length > 0 ? report.questions.map((q: any, i: number) => (
+                                            {report.questions.length > 0 ? report.questions.map((q, i) => (
                                                 <div key={q.id} className="bg-slate-800 p-4 rounded-lg mb-3">
                                                     <div className="font-bold text-slate-200 mb-2">ข้อ {i + 1}: {q.text}</div>
                                                     <div className="text-sm font-semibold text-green-400 mt-2 px-3 py-1 bg-green-500/10 rounded-md inline-block">

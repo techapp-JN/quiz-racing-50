@@ -7,7 +7,7 @@ CREATE TABLE rooms (
   code VARCHAR(10) UNIQUE NOT NULL,
   status VARCHAR(20) DEFAULT 'WAITING', -- WAITING, PLAYING, FINISHED
   current_question_index INT DEFAULT 0,
-  settings JSONB DEFAULT '{"maxPlayers": 50, "timeLimit": 10, "baseScore": 100}',
+  settings JSONB DEFAULT '{"maxPlayers": 1000, "timeLimit": 15, "baseScore": 100}',
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc', now())
 );
 
@@ -81,7 +81,11 @@ CREATE POLICY "Enable read access for all users" ON answers FOR SELECT USING (tr
 CREATE POLICY "Enable insert access for all users" ON answers FOR INSERT WITH CHECK (true);
 CREATE POLICY "Enable update access for all users" ON answers FOR UPDATE USING (true);
 
--- Adding some index to boost performance
-CREATE INDEX idx_players_room_id ON players(room_id);
-CREATE INDEX idx_answers_room_id ON answers(room_id);
-CREATE INDEX idx_questions_room_id ON questions(room_id);
+-- Adding composite indexes to boost performance at 1,000+ concurrent players
+CREATE INDEX IF NOT EXISTS idx_players_room_id ON players(room_id);
+CREATE INDEX IF NOT EXISTS idx_players_room_joined ON players(room_id, joined_at);
+CREATE INDEX IF NOT EXISTS idx_players_room_session ON players(room_id, session_id);
+CREATE INDEX IF NOT EXISTS idx_players_room_score ON players(room_id, score DESC);
+CREATE INDEX IF NOT EXISTS idx_answers_room_id ON answers(room_id);
+CREATE INDEX IF NOT EXISTS idx_answers_room_question ON answers(room_id, question_id);
+CREATE INDEX IF NOT EXISTS idx_questions_room_id ON questions(room_id, sort_order);

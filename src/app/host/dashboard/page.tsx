@@ -2,7 +2,7 @@
 
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { PlusCircle, Settings, Play, ArrowLeft, Trash2, Import, Download, ClipboardList } from "lucide-react";
+import { PlusCircle, Play, ArrowLeft, Trash2, Import, Download, ClipboardList } from "lucide-react";
 import { createGame } from "@/lib/services";
 
 export default function HostDashboard() {
@@ -105,8 +105,8 @@ export default function HostDashboard() {
 
             const room = await createGame(formattedQuestions);
             router.push(`/host/${room.code}`);
-        } catch (err: any) {
-            alert(`Error: ${err.message}`);
+        } catch (err: unknown) {
+            alert(`Error: ${err instanceof Error ? err.message : String(err)}`);
             setLoading(false);
         }
     };

@@ -32,7 +32,7 @@ export default function RootLayout({
           {children}
         </div>
         <div className="fixed bottom-1 right-2 text-[10px] text-slate-500/50 pointer-events-none z-50">
-          v1.0.2 (Update: Reset System Fix)
+          v2.0.0 (High-Scale 1000+ Engine)
         </div>
       </body>
     </html>
